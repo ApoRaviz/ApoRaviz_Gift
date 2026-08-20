@@ -1,0 +1,24 @@
+:host { display: block; background: radial-gradient(circle at 85% 5%, #fde7ef 0, transparent 32rem), #fffaf7; }
+.occasion-card { display: grid; grid-template-columns: 3rem 1fr auto; align-items: center; gap: 1rem; width: 100%; border-radius: 1.25rem; border: 1px solid #f1e6e8; padding: 1rem; text-align: left; transition: .2s ease; }
+.occasion-card:hover { transform: translateX(.25rem); border-color: #be185d; background: #fff7fa; }
+.occasion-card > span:first-child { font-size: 1.75rem; }
+.occasion-card strong, .occasion-card small { display: block; }
+.occasion-card small { color: #78716c; margin-top: .15rem; }
+.occasion-card b { color: #be185d; font-size: .8rem; }
+.eyebrow { color: #be185d; font-size: .75rem; font-weight: 900; letter-spacing: .22em; }
+.section-title { margin-top: .4rem; font-size: clamp(2.25rem, 6vw, 4.25rem); line-height: 1.04; font-weight: 900; letter-spacing: -.045em; color: #1c1917; }
+.section-copy { margin-top: 1rem; max-width: 42rem; color: #57534e; line-height: 1.75; }
+.primary-button, .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; border-radius: 1rem; padding: .8rem 1.15rem; font-weight: 800; transition: .2s ease; }
+.primary-button { background: #be185d; color: white; }
+.primary-button:hover { background: #9d174d; transform: translateY(-1px); }
+.secondary-button { border: 1px solid #e7e5e4; background: white; color: #292524; }
+.primary-button:disabled, .secondary-button:disabled { cursor: not-allowed; opacity: .45; transform: none; }
+.form-label { display: block; margin-top: 1.15rem; font-size: .875rem; font-weight: 800; color: #44403c; }
+.form-field { display: block; width: 100%; margin-top: .45rem; border-radius: 1rem; border-color: #e7e5e4; background: #fffcfb; }
+.masonry { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); grid-auto-rows: 8px; gap: 1rem; }
+.masonry article { grid-row: span calc(22 + (var(--ratio) * 11)); }
+.media-button { display: grid; width: 2rem; height: 2rem; place-items: center; border-radius: .65rem; }
+.media-button:hover { background: rgba(255,255,255,.2); }
+.media-button:disabled { opacity: .3; }
+.watermarked::after { content: "APORAVIZ GIFT · PREVIEW"; position: absolute; inset: -20%; display: grid; place-items: center; z-index: 20; color: rgb(120 53 85 / .18); font-weight: 900; font-size: clamp(2rem, 7vw, 6rem); transform: rotate(-24deg); pointer-events: none; white-space: nowrap; }
+@media (max-width: 520px) { .occasion-card { grid-template-columns: 2.5rem 1fr; } .occasion-card b { display: none; } }

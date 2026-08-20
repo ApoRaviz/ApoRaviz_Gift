@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.angular/
+.cache/
+.env
+.env.*
+!.env.example
+apps/api/src/generated/prisma/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

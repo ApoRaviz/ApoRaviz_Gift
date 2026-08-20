@@ -1,0 +1,30 @@
+<main class="gift-stage" [style.--gift-bg]="gift()?.template?.tokens?.background ?? '#fff8fb'" [style.--gift-primary]="gift()?.template?.tokens?.primary ?? '#be185d'" [style.--gift-text]="gift()?.template?.tokens?.text ?? '#3f2334'">
+  @if (loading()) {
+    <div class="state-card"><span class="spinner"></span><p>กำลังเตรียมของขวัญ...</p></div>
+  } @else if (error()) {
+    <div class="state-card"><ng-icon name="heroGift" size="44" /><h1>เปิดของขวัญไม่ได้</h1><p>{{ error() }}</p><a href="/">สร้างของขวัญใหม่</a></div>
+  } @else if (gift(); as current) {
+    <div class="decor decor-one">✦</div><div class="decor decor-two">♡</div><div class="decor decor-three">✦</div>
+    @if (!opened()) {
+      <button type="button" class="envelope-scene" (click)="revealNext()" aria-label="เปิดของขวัญ">
+        <div class="envelope"><div class="flap"></div><span><ng-icon name="heroGift" size="34" /></span></div>
+        <p>มีของขวัญส่งถึงคุณ</p><small>แตะเพื่อเปิด</small>
+      </button>
+    } @else if (!complete()) {
+      <section class="story" (click)="revealNext()">
+        <div class="progress" aria-label="ความคืบหน้า"><span [style.width.%]="current.media.length ? (revealed() / current.media.length) * 100 : 100"></span></div>
+        @if (revealed() === 0) {
+          <div class="intro"><ng-icon name="heroSparkles" size="42" /><p>{{ current.eventDate || 'ความทรงจำพิเศษ' }}</p><h1>{{ current.title || 'สำหรับคนพิเศษ' }}</h1><div class="message">{{ current.message }}</div><small>แตะเพื่อเปิดความทรงจำแรก</small></div>
+        } @else {
+          @for (media of current.media; track media.id; let index = $index) {
+            @if (index === revealed() - 1) {
+              <figure class="memory-card"><img [src]="media.url" [alt]="'ความทรงจำที่ ' + (index + 1)"><figcaption>{{ index + 1 }} / {{ current.media.length }} · แตะเพื่อเปิดภาพต่อไป</figcaption></figure>
+            }
+          }
+        }
+      </section>
+    } @else {
+      <section class="finale"><ng-icon name="heroSparkles" size="42" /><p>ทุกความทรงจำพาเรามาถึงตรงนี้</p><h1>{{ current.finaleMessage || 'ขอบคุณที่เป็นส่วนหนึ่งของเรื่องราวนี้ ♡' }}</h1><small>ลิงก์ใช้งานถึง {{ current.giftExpiresAt.slice(0, 10) }}</small><div><button type="button" (click)="replay()"><ng-icon name="heroArrowPath" /> ดูอีกครั้ง</button>@if (canRenew()) { <button type="button" (click)="renew()">ต่ออายุ (Sandbox)</button> }</div>@if (renewalMessage()) { <p role="status">{{ renewalMessage() }}</p> }</section>
+    }
+  }
+</main>

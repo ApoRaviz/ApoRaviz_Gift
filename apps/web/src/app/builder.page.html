@@ -1,0 +1,138 @@
+<main class="mx-auto min-h-screen max-w-7xl px-4 pb-20 pt-8 sm:px-8">
+  <header class="mb-10 flex flex-wrap items-center justify-between gap-4">
+    <a href="/" class="flex items-center gap-3 text-xl font-black tracking-tight text-stone-900">
+      <span class="grid size-11 place-items-center rounded-2xl bg-rose-700 text-white shadow-lg shadow-rose-200"><ng-icon name="heroGift" /></span>
+      ApoRaviz Gift
+    </a>
+    @if (draft()) {
+      <div class="rounded-full border border-rose-200 bg-white px-4 py-2 text-sm text-stone-600 shadow-sm">
+        แบบร่างเหลือเวลา <strong class="tabular-nums text-rose-700">{{ formatCountdown() }}</strong>
+      </div>
+    }
+  </header>
+
+  @if (draft()) {
+    <nav aria-label="ขั้นตอนสร้างของขวัญ" class="mb-8 overflow-x-auto">
+      <ol class="flex min-w-max gap-2">
+        @for (item of [
+          { key: 'design', label: '1. รูปแบบ' },
+          { key: 'photos', label: '2. รูปภาพ' },
+          { key: 'message', label: '3. ข้อความ' },
+          { key: 'preview', label: '4. พรีวิว' }
+        ]; track item.key) {
+          <li><button type="button" (click)="go($any(item.key))" class="rounded-full px-4 py-2 text-sm font-bold transition" [class.bg-stone-900]="step() === item.key" [class.text-white]="step() === item.key" [class.bg-white]="step() !== item.key">{{ item.label }}</button></li>
+        }
+      </ol>
+    </nav>
+  }
+
+  @if (error()) {
+    <div role="alert" class="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800">{{ error() }}</div>
+  }
+
+  @if (step() === 'occasion') {
+    <section class="grid min-h-[70vh] items-center gap-12 lg:grid-cols-[1.1fr_.9fr]">
+      <div>
+        <p class="mb-4 text-sm font-black uppercase tracking-[.24em] text-rose-700">A little moment, made unforgettable</p>
+        <h1 class="max-w-3xl text-5xl font-black leading-[1.05] tracking-[-.04em] text-stone-950 sm:text-7xl">เปลี่ยนรูปที่รัก<br><span class="font-serif italic text-rose-700">ให้เป็นของขวัญ</span></h1>
+        <p class="mt-6 max-w-xl text-lg leading-8 text-stone-600">สร้างเรื่องราวแบบแตะเพื่อเปิดทีละความทรงจำ ส่งเป็นลิงก์ได้ทันที ไม่ต้องสมัครสมาชิก</p>
+      </div>
+      <div class="rounded-[2rem] border border-white/80 bg-white/75 p-5 shadow-gift backdrop-blur sm:p-8">
+        <h2 class="text-2xl font-black text-stone-900">วันนี้เป็นโอกาสอะไร?</h2>
+        <div class="mt-6 grid gap-3">
+          <button type="button" [disabled]="busy()" (click)="chooseOccasion('birthday')" class="occasion-card"><span>🎂</span><span><strong>วันเกิด</strong><small>สีสันสดใสและคำอวยพรพิเศษ</small></span><b>เริ่มสร้าง →</b></button>
+          <button type="button" [disabled]="busy()" (click)="chooseOccasion('anniversary')" class="occasion-card"><span>💞</span><span><strong>วันครบรอบ</strong><small>เล่าเรื่องราวของเราทีละภาพ</small></span><b>เริ่มสร้าง →</b></button>
+          <button type="button" [disabled]="busy()" (click)="chooseOccasion('wedding')" class="occasion-card"><span>💍</span><span><strong>งานแต่งงาน</strong><small>ความทรงจำงดงามในวันสำคัญ</small></span><b>เริ่มสร้าง →</b></button>
+        </div>
+        <p class="mt-5 text-center text-xs text-stone-500">แบบร่างมีอายุ 24 ชั่วโมง · Token แก้ไขเก็บเฉพาะในอุปกรณ์นี้</p>
+      </div>
+    </section>
+  }
+
+  @if (step() === 'design' && draft()) {
+    <section>
+      <div class="mb-8 max-w-2xl"><p class="eyebrow">STEP 1</p><h1 class="section-title">เลือกลุคที่เป็นคุณ</h1><p class="section-copy">ทุกแบบใช้ประสบการณ์ Story Reveal เดียวกัน แต่มีโทนสีและของตกแต่งต่างกัน</p></div>
+      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        @for (template of visibleTemplates(); track template.key) {
+          <button type="button" (click)="chooseTemplate(template.key)" class="overflow-hidden rounded-[1.75rem] border-2 bg-white text-left transition hover:-translate-y-1 hover:shadow-xl" [class.border-rose-600]="draft()!.templateKey === template.key" [class.border-transparent]="draft()!.templateKey !== template.key">
+            <div class="grid h-48 place-items-center" [style.background]="template.tokens.background">
+              <div class="relative grid h-32 w-24 place-items-center rounded-2xl shadow-xl" [style.background]="template.tokens.surface">
+                <span class="absolute -right-4 -top-4 text-3xl">{{ template.occasionKey === 'birthday' ? '✦' : template.occasionKey === 'wedding' ? '❀' : '♥' }}</span>
+                <ng-icon name="heroSparkles" size="28" [style.color]="template.tokens.primary" />
+              </div>
+            </div>
+            <div class="flex items-center justify-between p-5"><div><strong class="block text-lg text-stone-900">{{ template.name }}</strong><span class="text-sm text-stone-500">Story reveal · {{ template.decorationPackKey }}</span></div>@if (draft()!.templateKey === template.key) { <ng-icon name="heroCheck" class="text-rose-700" /> }</div>
+          </button>
+        }
+      </div>
+      <div class="mt-12"><p class="eyebrow">PACKAGE</p><h2 class="text-3xl font-black text-stone-900">เลือกอายุของความทรงจำ</h2></div>
+      <div class="mt-5 grid gap-5 md:grid-cols-2">
+        @for (item of packages; track item.key) {
+          <button type="button" (click)="choosePackage(item.key)" class="relative rounded-[1.75rem] border-2 bg-white p-7 text-left transition hover:shadow-xl" [class.border-rose-600]="draft()!.packageKey === item.key" [class.border-transparent]="draft()!.packageKey !== item.key">
+            @if (item.key === 'premium-365') { <span class="absolute right-5 top-5 rounded-full bg-amber-100 px-3 py-1 text-xs font-black text-amber-800">คุ้มที่สุด</span> }
+            <h3 class="text-xl font-black text-stone-900">{{ item.name }}</h3>
+            <p class="mt-3 text-4xl font-black text-rose-700">฿{{ item.priceSatang / 100 }} <small class="text-sm font-medium text-stone-500">ครั้งเดียว</small></p>
+            <p class="mt-4 text-stone-600">สูงสุด {{ item.maxImages }} รูป · ลิงก์ใช้งาน {{ item.validityDays }} วัน</p>
+          </button>
+        }
+      </div>
+      <div class="mt-8 flex justify-end"><button type="button" [disabled]="!draft()!.templateKey || !draft()!.packageKey" (click)="go('photos')" class="primary-button">เลือกรูปภาพต่อ →</button></div>
+    </section>
+  }
+
+  @if (step() === 'photos' && draft()) {
+    <section>
+      <p class="eyebrow">STEP 2</p><h1 class="section-title">เรียงความทรงจำของคุณ</h1><p class="section-copy">ลากเพื่อจัดลำดับ หรือใช้ปุ่มขึ้น/ลงสำหรับคีย์บอร์ด รองรับ JPEG, PNG, WebP ไม่เกิน 10MB</p>
+      <label class="mt-8 flex cursor-pointer flex-col items-center justify-center rounded-[2rem] border-2 border-dashed border-rose-300 bg-white/70 px-6 py-12 text-center transition hover:bg-white">
+        <ng-icon name="heroArrowUpTray" size="34" class="text-rose-700" />
+        <strong class="mt-3 text-lg text-stone-900">เลือกรูปจากอุปกรณ์</strong>
+        <span class="mt-1 text-sm text-stone-500">{{ readyMedia().length }}/{{ selectedPackage()?.maxImages ?? 0 }} รูป</span>
+        <input class="sr-only" type="file" multiple accept="image/jpeg,image/png,image/webp" [disabled]="busy() || !selectedPackage()" (change)="uploadFiles($event)">
+      </label>
+      @if (uploadProgress()) { <p class="mt-3 text-center text-sm font-bold text-rose-700">{{ uploadProgress() }}</p> }
+      <div cdkDropList [cdkDropListData]="readyMedia()" (cdkDropListDropped)="drop($event)" class="masonry mt-8">
+        @for (media of readyMedia(); track media.id; let index = $index) {
+          <article cdkDrag class="group relative overflow-hidden rounded-3xl bg-stone-200 shadow-md" [style.--ratio]="(media.height && media.width) ? media.height / media.width : 1">
+            @if (media.previewUrl) { <img [src]="media.previewUrl" [alt]="media.fileName" class="h-full w-full object-cover"> } @else { <div class="grid min-h-48 place-items-center p-4 text-center text-sm text-stone-500">{{ media.fileName }}</div> }
+            <div class="absolute inset-x-3 bottom-3 flex items-center justify-between rounded-2xl bg-stone-950/75 p-2 text-white backdrop-blur">
+              <span class="grid size-8 place-items-center rounded-xl bg-white/15 text-sm font-black">{{ index + 1 }}</span>
+              <div class="flex gap-1"><button type="button" (click)="moveMedia(index, -1)" [disabled]="index === 0" class="media-button" aria-label="เลื่อนรูปขึ้น">←</button><button type="button" (click)="moveMedia(index, 1)" [disabled]="index === readyMedia().length - 1" class="media-button" aria-label="เลื่อนรูปลง">→</button><button type="button" (click)="removeMedia(media.id)" class="media-button" aria-label="ลบรูป"><ng-icon name="heroTrash" /></button></div>
+            </div>
+          </article>
+        }
+      </div>
+      <div class="mt-8 flex justify-between gap-3"><button type="button" (click)="go('design')" class="secondary-button">← ย้อนกลับ</button><button type="button" [disabled]="readyMedia().length === 0" (click)="go('message')" class="primary-button">เขียนข้อความต่อ →</button></div>
+    </section>
+  }
+
+  @if (step() === 'message' && draft()) {
+    <section class="grid gap-10 lg:grid-cols-[.8fr_1.2fr]">
+      <div><p class="eyebrow">STEP 3</p><h1 class="section-title">ฝากคำจากใจ</h1><p class="section-copy">ข้อความจะค่อย ๆ ปรากฏหลังผู้รับเปิดความทรงจำครบทุกภาพ</p></div>
+      <form class="rounded-[2rem] bg-white p-6 shadow-gift sm:p-9" (submit)="$event.preventDefault(); saveMessage()">
+        <label class="form-label">ชื่อเรื่อง<input class="form-field" maxlength="120" [ngModel]="draft()!.title" (ngModelChange)="updateField('title', $event)" name="title" placeholder="สุขสันต์วันเกิดนะ"></label>
+        <label class="form-label">วันที่สำคัญ<input class="form-field" type="date" [ngModel]="draft()!.eventDate" (ngModelChange)="updateField('eventDate', $event)" name="eventDate"></label>
+        <label class="form-label">ข้อความ<textarea class="form-field min-h-36" maxlength="2000" [ngModel]="draft()!.message" (ngModelChange)="updateField('message', $event)" name="message" placeholder="เขียนเรื่องราวที่อยากบอก..."></textarea></label>
+        <label class="form-label">ประโยคสุดท้าย<textarea class="form-field min-h-24" maxlength="500" [ngModel]="draft()!.finaleMessage" (ngModelChange)="updateField('finaleMessage', $event)" name="finaleMessage" placeholder="ขอบคุณที่อยู่ด้วยกันเสมอ"></textarea></label>
+        <div class="mt-7 flex justify-between gap-3"><button type="button" (click)="go('photos')" class="secondary-button">← ย้อนกลับ</button><button type="submit" [disabled]="busy()" class="primary-button">ดูพรีวิว →</button></div>
+      </form>
+    </section>
+  }
+
+  @if (step() === 'preview' && draft()) {
+    <section>
+      <div class="mb-8 flex flex-wrap items-end justify-between gap-5"><div><p class="eyebrow">STEP 4</p><h1 class="section-title">พร้อมส่งความรู้สึกหรือยัง?</h1><p class="section-copy">พรีวิวนี้มีลายน้ำ ของขวัญจริงจะปลดล็อกหลังระบบยืนยันการชำระเงิน</p></div><button type="button" (click)="go('message')" class="secondary-button">แก้ไขข้อความ</button></div>
+      <div class="grid gap-8 lg:grid-cols-[1fr_22rem]">
+        <div class="watermarked relative overflow-hidden rounded-[2.5rem] p-6 shadow-gift sm:p-12" [style.background]="selectedTemplate()?.tokens?.background ?? '#fff'" [style.color]="selectedTemplate()?.tokens?.text ?? '#333'">
+          <div class="relative z-10 text-center"><span class="text-4xl">✦</span><h2 class="mt-4 text-4xl font-black">{{ draft()!.title || 'ของขวัญสำหรับคนพิเศษ' }}</h2><p class="mx-auto mt-4 max-w-xl whitespace-pre-line text-lg leading-8">{{ draft()!.message || 'ข้อความจากใจจะอยู่ตรงนี้' }}</p></div>
+          <div class="relative z-10 mt-9 grid grid-cols-2 gap-3 sm:grid-cols-3">@for (media of readyMedia(); track media.id) { <div class="aspect-[4/5] overflow-hidden rounded-2xl bg-white/70 shadow-lg">@if (media.previewUrl) { <img [src]="media.previewUrl" alt="" class="h-full w-full object-cover"> } @else { <div class="grid h-full place-items-center p-2 text-center text-xs">{{ media.fileName }}</div> }</div> }</div>
+          <div class="relative z-10 mt-10 text-center font-serif text-2xl italic">{{ draft()!.finaleMessage || 'ความทรงจำของเรา ♡' }}</div>
+        </div>
+        <aside class="h-fit rounded-[2rem] bg-stone-950 p-6 text-white shadow-2xl"><p class="text-sm font-bold text-rose-300">{{ selectedPackage()?.name }}</p><p class="mt-2 text-4xl font-black">฿{{ (selectedPackage()?.priceSatang ?? 0) / 100 }}</p><ul class="mt-5 space-y-2 text-sm text-stone-300"><li>✓ {{ readyMedia().length }} รูป</li><li>✓ ใช้งาน {{ selectedPackage()?.validityDays }} วัน</li><li>✓ ลิงก์พร้อมแชร์ทันที</li></ul>@if (paymentBlockReason()) { <p role="status" class="mt-5 rounded-xl bg-amber-300/10 p-3 text-sm leading-6 text-amber-200">{{ paymentBlockReason() }}</p> }<div class="mt-7 space-y-3"><button type="button" [disabled]="busy() || !canPay()" (click)="checkout('mock-success')" class="w-full rounded-2xl bg-rose-600 px-5 py-3 font-black enabled:hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-40">ทดลองจ่ายสำเร็จ</button><button type="button" [disabled]="busy() || !canPay()" (click)="checkout('opn')" class="w-full rounded-2xl border border-white/20 px-5 py-3 font-bold enabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40">PromptPay Sandbox</button><button type="button" [disabled]="busy() || !canPay()" (click)="checkout('mock-failure')" class="w-full text-xs text-stone-400 underline disabled:cursor-not-allowed disabled:opacity-40">จำลองการจ่ายล้มเหลว</button></div>@if (payment()?.qrCodeUrl) { <img [src]="payment()!.qrCodeUrl!" alt="QR PromptPay" class="mx-auto mt-5 rounded-xl bg-white p-3"> }</aside>
+      </div>
+    </section>
+  }
+
+  @if (step() === 'success') {
+    <section class="mx-auto grid min-h-[65vh] max-w-2xl place-items-center text-center"><div><span class="mx-auto grid size-20 place-items-center rounded-full bg-emerald-100 text-emerald-700"><ng-icon name="heroCheck" size="42" /></span><p class="eyebrow mt-7">PAYMENT CONFIRMED</p><h1 class="section-title">ของขวัญพร้อมส่งแล้ว</h1><p class="section-copy mx-auto">เก็บลิงก์นี้ไว้และส่งให้คนพิเศษของคุณได้เลย</p><div class="mt-7 flex rounded-2xl border border-stone-200 bg-white p-2 shadow-lg"><input readonly [value]="publicUrl()" class="min-w-0 flex-1 border-0 bg-transparent px-3 text-sm"><button type="button" (click)="copyLink()" class="primary-button shrink-0"><ng-icon name="heroLink" /> คัดลอก</button></div><a [href]="publicUrl()" class="mt-5 inline-block font-bold text-rose-700 underline">เปิดของขวัญ →</a></div></section>
+  }
+</main>

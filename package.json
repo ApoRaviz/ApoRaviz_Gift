@@ -1,0 +1,31 @@
+{
+  "name": "aporaviz-gift",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.13.0",
+  "engines": {
+    "node": "24.16.0",
+    "npm": "11.13.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c magenta,cyan \"npm run start --workspace=@aporaviz-gift/web\" \"npm run start:dev --workspace=@aporaviz-gift/api\"",
+    "dev:web": "npm run start --workspace=@aporaviz-gift/web",
+    "dev:api": "npm run start:dev --workspace=@aporaviz-gift/api",
+    "build": "npm run build --workspace=@aporaviz-gift/contracts && npm run db:generate && npm run build --workspace=@aporaviz-gift/api && npm run build --workspace=@aporaviz-gift/web",
+    "test": "npm run build --workspace=@aporaviz-gift/contracts && npm run db:generate && npm run test --workspace=@aporaviz-gift/contracts && npm run test --workspace=@aporaviz-gift/api && npm run test --workspace=@aporaviz-gift/web -- --watch=false",
+    "test:e2e": "npm run test:e2e --workspace=@aporaviz-gift/api",
+    "test:e2e:db": "npm run test:e2e:db --workspace=@aporaviz-gift/api",
+    "test:playwright": "playwright test",
+    "db:generate": "npm run db:generate --workspace=@aporaviz-gift/api",
+    "db:migrate": "npm run db:migrate --workspace=@aporaviz-gift/api",
+    "db:seed": "npm run db:seed --workspace=@aporaviz-gift/api"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.0",
+    "concurrently": "10.0.5"
+  }
+}
