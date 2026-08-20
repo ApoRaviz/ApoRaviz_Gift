@@ -56,6 +56,10 @@ export class OpnService {
     return (await response.json()) as OpnCharge;
   }
 
+  isTestConfigured(): boolean {
+    return this.publicKey.startsWith('pkey_test_') && this.secretKey.startsWith('skey_test_');
+  }
+
   private async post<T>(url: string, key: string, values: Record<string, string>): Promise<T> {
     const response = await fetch(url, {
       method: 'POST',
@@ -73,7 +77,7 @@ export class OpnService {
   }
 
   private assertTestMode(): void {
-    if (!this.publicKey.startsWith('pkey_test_') || !this.secretKey.startsWith('skey_test_')) {
+    if (!this.isTestConfigured()) {
       throw new ServiceUnavailableException('Only Opn test keys are allowed in this MVP');
     }
   }

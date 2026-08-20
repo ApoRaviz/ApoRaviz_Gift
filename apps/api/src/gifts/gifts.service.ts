@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -66,37 +67,48 @@ export class GiftsService {
   }
 
   async updateDraft(giftId: string, token: string, input: UpdateDraftRequest): Promise<DraftDto> {
-    const current = await this.findEditableDraft(giftId, token);
-    const data: Prisma.GiftUpdateInput = {};
-    if (input.occasionKey) {
-      data.occasionKey = input.occasionKey;
-      if (current.templateKey && this.findTemplate(current.templateKey).occasionKey !== input.occasionKey) {
-        data.templateKey = null;
-      }
-    }
-    if (input.templateKey !== undefined) {
-      const selected = this.findTemplate(input.templateKey);
-      const occasion = input.occasionKey ?? (current.occasionKey as OccasionKey);
-      if (selected.occasionKey !== occasion) throw new BadRequestException('Template does not belong to the selected occasion');
-      data.templateKey = selected.key;
-    }
-    if (input.packageKey !== undefined) {
-      const nextPackage = await this.getActivePackage(input.packageKey);
-      const now = new Date();
-      const occupied = current.media.filter((item) => item.status === 'READY' || item.reservationExpiresAt > now).length;
-      if (occupied > nextPackage.maxImages) throw new ConflictException(`Remove images before changing to ${nextPackage.key}`);
-      data.packageKey = nextPackage.key;
-    }
-    if (input.title !== undefined) data.title = input.title;
-    if (input.message !== undefined) data.message = input.message;
-    if (input.finaleMessage !== undefined) data.finaleMessage = input.finaleMessage;
-    if (input.eventDate !== undefined) data.eventDate = input.eventDate ? new Date(`${input.eventDate}T00:00:00.000Z`) : null;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${giftId}))`;
+      const current = await tx.gift.findUnique({
+        where: { id: giftId },
+        include: { media: { orderBy: { displayOrder: 'asc' } } },
+      });
+      if (!current) throw new NotFoundException('Draft not found');
+      this.assertToken(current.editTokenHash, token);
+      this.assertEditable(current.status, current.draftExpiresAt);
 
-    const updated = await this.prisma.gift.update({
-      where: { id: giftId },
-      data,
-      include: { media: { orderBy: { displayOrder: 'asc' } } },
-    });
+      const data: Prisma.GiftUpdateInput = {};
+      if (input.occasionKey) {
+        data.occasionKey = input.occasionKey;
+        if (current.templateKey && this.findTemplate(current.templateKey).occasionKey !== input.occasionKey) {
+          data.templateKey = null;
+        }
+      }
+      if (input.templateKey !== undefined) {
+        const selected = this.findTemplate(input.templateKey);
+        const occasion = input.occasionKey ?? (current.occasionKey as OccasionKey);
+        if (selected.occasionKey !== occasion) throw new BadRequestException('Template does not belong to the selected occasion');
+        data.templateKey = selected.key;
+      }
+      if (input.packageKey !== undefined) {
+        const nextPackage = await tx.giftPackage.findUnique({ where: { key: input.packageKey } });
+        if (!nextPackage?.active) throw new BadRequestException('Package is unavailable');
+        const now = new Date();
+        const occupied = current.media.filter((item) => item.status === 'READY' || item.reservationExpiresAt > now).length;
+        if (occupied > nextPackage.maxImages) throw new ConflictException(`Remove images before changing to ${nextPackage.key}`);
+        data.packageKey = nextPackage.key;
+      }
+      if (input.title !== undefined) data.title = input.title;
+      if (input.message !== undefined) data.message = input.message;
+      if (input.finaleMessage !== undefined) data.finaleMessage = input.finaleMessage;
+      if (input.eventDate !== undefined) data.eventDate = input.eventDate ? new Date(`${input.eventDate}T00:00:00.000Z`) : null;
+
+      return tx.gift.update({
+        where: { id: giftId },
+        data,
+        include: { media: { orderBy: { displayOrder: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     return this.toDraftDto(updated, new Date());
   }
 
@@ -164,20 +176,32 @@ export class GiftsService {
   async deleteMedia(giftId: string, mediaId: string, token: string): Promise<void> {
     const gift = await this.findEditableDraft(giftId, token);
     const media = gift.media.find((item) => item.id === mediaId);
-    if (!media) throw new NotFoundException('Media not found');
+    if (!media) return;
     await this.cloudinary.deleteAsset(media.cloudinaryPublicId);
-    await this.prisma.giftMedia.delete({ where: { id: mediaId } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${giftId}))`;
+      await tx.giftMedia.deleteMany({ where: { id: mediaId, giftId } });
+      const remaining = await tx.giftMedia.findMany({ where: { giftId }, orderBy: { displayOrder: 'asc' }, select: { id: true } });
+      await Promise.all(remaining.map((item, displayOrder) => tx.giftMedia.update({ where: { id: item.id }, data: { displayOrder } })));
+    });
   }
 
   async reorderMedia(giftId: string, token: string, input: MediaOrderRequest): Promise<DraftDto> {
-    const gift = await this.findEditableDraft(giftId, token);
-    const readyIds = gift.media.filter((item) => item.status === 'READY').map((item) => item.id).sort();
-    const requestedIds = [...input.mediaIds].sort();
-    if (readyIds.length !== requestedIds.length || readyIds.some((id, index) => id !== requestedIds[index])) {
-      throw new BadRequestException('mediaIds must contain every ready image exactly once');
-    }
-    await this.prisma.$transaction(input.mediaIds.map((id, displayOrder) => this.prisma.giftMedia.update({ where: { id }, data: { displayOrder } })));
-    return this.getDraft(giftId, token);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${giftId}))`;
+      const gift = await tx.gift.findUnique({ where: { id: giftId }, include: { media: { orderBy: { displayOrder: 'asc' } } } });
+      if (!gift) throw new NotFoundException('Draft not found');
+      this.assertToken(gift.editTokenHash, token);
+      this.assertEditable(gift.status, gift.draftExpiresAt);
+      const readyIds = gift.media.filter((item) => item.status === 'READY').map((item) => item.id).sort();
+      const requestedIds = [...input.mediaIds].sort();
+      if (readyIds.length !== requestedIds.length || readyIds.some((id, index) => id !== requestedIds[index])) {
+        throw new BadRequestException('mediaIds must contain every ready image exactly once');
+      }
+      await Promise.all(input.mediaIds.map((id, displayOrder) => tx.giftMedia.update({ where: { id }, data: { displayOrder } })));
+      return tx.gift.findUniqueOrThrow({ where: { id: giftId }, include: { media: { orderBy: { displayOrder: 'asc' } } } });
+    });
+    return this.toDraftDto(updated, new Date());
   }
 
   async getPublicGift(slug: string): Promise<PublicGiftDto> {
@@ -193,13 +217,17 @@ export class GiftsService {
       finaleMessage: gift.finaleMessage,
       template: templateConfigSchema.parse(gift.templateSnapshot),
       giftExpiresAt: gift.giftExpiresAt.toISOString(),
-      media: gift.media.map((item) => ({
-        id: item.id,
-        width: item.width,
-        height: item.height,
-        displayOrder: item.displayOrder,
-        url: this.cloudinary.signedDisplayUrl(item.cloudinaryPublicId) ?? '',
-      })),
+      media: gift.media.map((item) => {
+        const url = this.cloudinary.signedDisplayUrl(item.cloudinaryPublicId);
+        if (!url) throw new ServiceUnavailableException('Gift media is temporarily unavailable');
+        return {
+          id: item.id,
+          width: item.width,
+          height: item.height,
+          displayOrder: item.displayOrder,
+          url,
+        };
+      }),
     };
   }
 

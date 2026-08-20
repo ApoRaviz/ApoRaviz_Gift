@@ -41,6 +41,14 @@ export class PaymentsController {
     return this.payments.getPayment(paymentId, bearerToken(authorization));
   }
 
+  @Post('payments/:paymentId/cancel')
+  cancelPayment(
+    @Param('paymentId', ParseUUIDPipe) paymentId: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.payments.cancelPayment(paymentId, bearerToken(authorization));
+  }
+
   @Post('gifts/:slug/renewals')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   renew(

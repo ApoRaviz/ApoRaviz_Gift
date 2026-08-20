@@ -36,6 +36,8 @@ export const packageCatalog = {
   },
 } as const satisfies Record<PackageKey, PackageDefinition>;
 
+export const maxPackageImages = Math.max(...Object.values(packageCatalog).map((item) => item.maxImages));
+
 export interface PackageDefinition {
   key: PackageKey;
   name: string;
@@ -53,7 +55,6 @@ export const templateConfigSchema = z.object({
   stylePackKey: z.string().min(1),
   decorationPackKey: z.string().min(1),
   configVersion: z.literal(1),
-  premium: z.boolean(),
   tokens: z.object({
     background: z.string(),
     surface: z.string(),
@@ -91,7 +92,6 @@ function template(
     stylePackKey,
     decorationPackKey,
     configVersion: 1,
-    premium: false,
     tokens: {
       background: colors[0],
       surface: colors[1],
@@ -123,7 +123,7 @@ export const mediaReservationRequestSchema = z.object({
 });
 
 export const mediaOrderRequestSchema = z.object({
-  mediaIds: z.array(z.uuid()).min(1).max(10),
+  mediaIds: z.array(z.uuid()).min(1).max(maxPackageImages),
 });
 
 export const mockCheckoutRequestSchema = z.object({

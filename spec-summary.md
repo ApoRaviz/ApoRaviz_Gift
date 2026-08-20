@@ -22,9 +22,9 @@ Digital Gift Builder แบบ self-service สำหรับผู้ใช้
 - เงินทุกจำนวนเป็น integer สตางค์ ราคาปัจจุบันเป็น sandbox config ไม่ใช่ราคาขายจริง
 - ต้องเลือกแพ็กเกจก่อนอัปโหลด; นับทั้ง `RESERVED` และ `READY` ใน transaction; reservation หมดอายุ 10 นาที
 - อัปเกรดแพ็กเกจได้เสมอ; ดาวน์เกรดได้เมื่อจำนวนรูปไม่เกิน limit ใหม่
-- Gift: `DRAFT → PAYMENT_PENDING → PAID → DELETION_PENDING`; payment: `PENDING | SUCCEEDED | FAILED`; purpose: `PURCHASE | RENEWAL`
+- Gift: `DRAFT → PAYMENT_PENDING → PAID → DELETION_PENDING`; รายการ purchase ที่ถูกยกเลิกหรือค้างเกิน 30 นาทีเปลี่ยน `PAYMENT_PENDING → DRAFT`; payment: `PENDING | SUCCEEDED | FAILED`; purpose: `PURCHASE | RENEWAL`
 - ตอนชำระสำเร็จ snapshot template/package config ลง gift เพื่อไม่ให้ gift เดิมเปลี่ยนตาม catalog รุ่นใหม่
-- Public API คืนเฉพาะ gift ที่ `PAID` และยังไม่หมดอายุ; preview ต้องมี watermark คลุม composition เสมอ
+- Public API คืนเฉพาะ gift ที่ `PAID` และยังไม่หมดอายุ; preview ใช้ CSS overlay วาง watermark คลุม composition เสมอ โดยไม่ได้ฝังลายน้ำลงในไฟล์ภาพต้นฉบับ
 - Browser redirect ไม่ใช่หลักฐานการจ่ายเงินจริง; Opn ต้องผ่าน signed, replay-limited, idempotent webhook และตรวจ charge กับ provider
 - Checkout, webhook, media confirm/delete, cleanup และ renewal ต้อง idempotent; scheduled jobs ใช้ PostgreSQL advisory lock ผ่าน connection เดิมตลอดช่วงถือ lock
 
@@ -32,7 +32,7 @@ Digital Gift Builder แบบ self-service สำหรับผู้ใช้
 
 - `POST /v1/drafts`; `GET/PATCH /v1/drafts/:id`
 - `POST /v1/drafts/:id/media-reservations`; `POST .../media/:mediaId/confirm`; `DELETE .../media/:mediaId`; `PUT .../media-order`
-- `POST /v1/drafts/:id/checkouts/mock`; `POST /v1/drafts/:id/checkouts/opn`; `GET /v1/payments/:id`
+- `POST /v1/drafts/:id/checkouts/mock`; `POST /v1/drafts/:id/checkouts/opn`; `GET /v1/payments/:id`; `POST /v1/payments/:id/cancel`
 - `POST /v1/webhooks/opn`; `GET /v1/gifts/:slug`; `POST /v1/gifts/:slug/renewals`
 
 ## นอก MVP

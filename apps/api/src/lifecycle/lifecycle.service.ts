@@ -58,6 +58,7 @@ export class LifecycleService implements OnModuleDestroy {
 
   @Cron('*/10 * * * *')
   async reconcileOpnPayments(): Promise<void> {
+    if (!this.payments.shouldReconcileOpn()) return;
     await this.withLock(LOCKS.payments, async () => {
       try {
         const completed = await this.payments.reconcilePending();
@@ -65,6 +66,14 @@ export class LifecycleService implements OnModuleDestroy {
       } catch (error) {
         this.logger.warn(`Opn reconciliation skipped: ${message(error)}`);
       }
+    });
+  }
+
+  @Cron('*/5 * * * *')
+  async expirePendingPayments(): Promise<void> {
+    await this.withLock(LOCKS.payments, async () => {
+      const expired = await this.payments.expireStalePending();
+      if (expired > 0) this.logger.log(`Expired ${expired} stale payments`);
     });
   }
 
@@ -83,7 +92,10 @@ export class LifecycleService implements OnModuleDestroy {
   }
 
   private async deleteGift(giftId: string, publicIds: string[]): Promise<void> {
-    await this.prisma.gift.update({ where: { id: giftId }, data: { status: 'DELETION_PENDING' } }).catch(() => undefined);
+    await this.prisma.gift.update({
+      where: { id: giftId },
+      data: { status: 'DELETION_PENDING', nextCleanupAttemptAt: new Date() },
+    }).catch(() => undefined);
     try {
       for (const publicId of publicIds) await this.cloudinary.deleteAsset(publicId);
       await this.prisma.gift.delete({ where: { id: giftId } });

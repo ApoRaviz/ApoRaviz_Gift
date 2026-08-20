@@ -17,8 +17,11 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { heroArrowUpTray, heroCheck, heroGift, heroLink, heroSparkles, heroTrash } from '@ng-icons/heroicons/outline';
 import { firstValueFrom } from 'rxjs';
 import { GiftApiService } from './gift-api.service';
+import { SeoService } from './seo.service';
 
 type Step = 'occasion' | 'design' | 'photos' | 'message' | 'preview' | 'success';
+const PAYMENT_POLL_INTERVAL_MS = 3_000;
+const PAYMENT_POLL_TIMEOUT_MS = 30 * 60_000;
 
 @Component({
   selector: 'app-builder-page',
@@ -31,8 +34,13 @@ export class BuilderPage implements OnInit, OnDestroy {
   private readonly api = inject(GiftApiService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly seo = inject(SeoService);
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private timer?: ReturnType<typeof setInterval>;
+  private paymentPollTimer?: ReturnType<typeof setInterval>;
+  private paymentTimeoutTimer?: ReturnType<typeof setTimeout>;
+  private paymentPollInFlight = false;
+  private pollingPaymentId = '';
 
   readonly occasions = occasionKeys;
   readonly packages = Object.values(packageCatalog);
@@ -47,9 +55,10 @@ export class BuilderPage implements OnInit, OnDestroy {
   readonly visibleTemplates = computed(() => this.templates.filter((item) => item.occasionKey === this.draft()?.occasionKey));
   readonly selectedPackage = computed(() => this.draft()?.packageKey ? packageCatalog[this.draft()!.packageKey!] : null);
   readonly readyMedia = computed(() => this.draft()?.media.filter((item) => item.status === 'READY') ?? []);
-  readonly canPay = computed(() => Boolean(this.draft()?.templateKey && this.draft()?.packageKey && this.readyMedia().length));
+  readonly canPay = computed(() => Boolean(this.draft()?.status === 'DRAFT' && this.draft()?.templateKey && this.draft()?.packageKey && this.readyMedia().length));
   readonly paymentBlockReason = computed(() => {
     const draft = this.draft();
+    if (draft?.status === 'PAYMENT_PENDING') return 'กำลังรอผลการชำระเงินรายการเดิม';
     if (!draft?.templateKey) return 'กรุณาเลือก Template ก่อน';
     if (!draft.packageKey) return 'กรุณาเลือกแพ็กเกจก่อน';
     if (!this.readyMedia().length) return 'ต้องอัปโหลดรูปให้สำเร็จอย่างน้อย 1 รูปก่อนชำระเงิน';
@@ -57,9 +66,14 @@ export class BuilderPage implements OnInit, OnDestroy {
   });
   readonly publicUrl = signal('');
   readonly payment = signal<PaymentDto | null>(null);
+  readonly paymentStatusMessage = signal('');
   readonly uploadProgress = signal('');
 
   async ngOnInit(): Promise<void> {
+    this.seo.update({
+      title: 'ApoRaviz Gift — สร้างของขวัญดิจิทัล',
+      description: 'สร้างของขวัญดิจิทัลจากรูปและข้อความ แล้วส่งเป็นลิงก์ให้คนพิเศษ',
+    });
     const id = this.route.snapshot.paramMap.get('id');
     if (!id || !this.browser) return;
     const token = localStorage.getItem(this.storageKey(id)) ?? '';
@@ -70,10 +84,22 @@ export class BuilderPage implements OnInit, OnDestroy {
     this.editToken.set(token);
     await this.loadDraft(id);
     this.step.set('design');
+    const pendingPaymentId = localStorage.getItem(this.pendingPaymentStorageKey(id));
+    if (pendingPaymentId) {
+      try {
+        this.handlePayment(await firstValueFrom(this.api.getPayment(pendingPaymentId, token)));
+      } catch {
+        localStorage.removeItem(this.pendingPaymentStorageKey(id));
+      }
+    } else if (this.draft()?.status === 'PAYMENT_PENDING') {
+      this.step.set('preview');
+      this.error.set('รายการชำระเงินกำลังรอผลและจะแก้ไขต่อไม่ได้ ระบบจะคืนแบบร่างภายใน 30 นาทีหากไม่สำเร็จ');
+    }
   }
 
   ngOnDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    this.stopPaymentPolling();
   }
 
   async chooseOccasion(occasionKey: OccasionKey): Promise<void> {
@@ -168,14 +194,15 @@ export class BuilderPage implements OnInit, OnDestroy {
       const payment = provider === 'opn'
         ? await firstValueFrom(this.api.opnCheckout(current.id, this.editToken(), key))
         : await firstValueFrom(this.api.mockCheckout(current.id, this.editToken(), provider === 'mock-success' ? 'success' : 'failure', key));
-      this.payment.set(payment);
-      if (payment.status === 'SUCCEEDED' && payment.publicSlug) {
-        if (this.browser) localStorage.setItem(`aporaviz-gift:renew-token:${payment.publicSlug}`, this.editToken());
-        this.publicUrl.set(`${location.origin}/gifts/${payment.publicSlug}`);
-        this.step.set('success');
-      } else if (payment.status === 'FAILED') {
-        this.error.set(payment.failureReason ?? 'ชำระเงินไม่สำเร็จ สามารถลองใหม่ได้');
-      }
+      this.handlePayment(payment);
+    });
+  }
+
+  async cancelPendingPayment(): Promise<void> {
+    const payment = this.payment();
+    if (!payment || payment.status !== 'PENDING') return;
+    await this.run(async () => {
+      this.handlePayment(await firstValueFrom(this.api.cancelPayment(payment.id, this.editToken())));
     });
   }
 
@@ -234,6 +261,68 @@ export class BuilderPage implements OnInit, OnDestroy {
     this.timer = setInterval(refresh, 1_000);
   }
 
+  private handlePayment(payment: PaymentDto): void {
+    this.payment.set(payment);
+    if (payment.status === 'PENDING') {
+      this.paymentStatusMessage.set('กำลังรอการยืนยันจาก Opn ระบบจะตรวจสถานะอัตโนมัติ');
+      if (this.browser) localStorage.setItem(this.pendingPaymentStorageKey(payment.giftId), payment.id);
+      if (this.pollingPaymentId !== payment.id) this.startPaymentPolling(payment.id);
+      return;
+    }
+
+    this.stopPaymentPolling();
+    this.paymentStatusMessage.set('');
+    if (this.browser) localStorage.removeItem(this.pendingPaymentStorageKey(payment.giftId));
+    if (payment.status === 'SUCCEEDED' && payment.publicSlug) {
+      if (this.browser) {
+        localStorage.setItem(`aporaviz-gift:renew-token:${payment.publicSlug}`, this.editToken());
+        this.publicUrl.set(`${location.origin}/gifts/${payment.publicSlug}`);
+      }
+      this.step.set('success');
+    } else if (payment.status === 'FAILED') {
+      this.error.set(payment.failureReason ?? 'ชำระเงินไม่สำเร็จ สามารถลองใหม่ได้');
+      this.draft.update((draft) => draft ? { ...draft, status: 'DRAFT' } : draft);
+    }
+  }
+
+  private startPaymentPolling(paymentId: string): void {
+    if (!this.browser) return;
+    this.stopPaymentPolling();
+    this.pollingPaymentId = paymentId;
+    this.paymentPollTimer = setInterval(() => void this.pollPayment(paymentId), PAYMENT_POLL_INTERVAL_MS);
+    this.paymentTimeoutTimer = setTimeout(() => void this.timeoutPayment(paymentId), PAYMENT_POLL_TIMEOUT_MS);
+  }
+
+  private async pollPayment(paymentId: string): Promise<void> {
+    if (this.paymentPollInFlight) return;
+    this.paymentPollInFlight = true;
+    try {
+      this.handlePayment(await firstValueFrom(this.api.getPayment(paymentId, this.editToken())));
+    } catch {
+      this.paymentStatusMessage.set('ตรวจสถานะไม่สำเร็จชั่วคราว ระบบจะลองใหม่อัตโนมัติ');
+    } finally {
+      this.paymentPollInFlight = false;
+    }
+  }
+
+  private async timeoutPayment(paymentId: string): Promise<void> {
+    this.stopPaymentPolling();
+    try {
+      this.handlePayment(await firstValueFrom(this.api.cancelPayment(paymentId, this.editToken())));
+      this.error.set('หมดเวลารอการชำระเงิน กรุณาเริ่มรายการใหม่');
+    } catch {
+      this.error.set('หมดเวลาตรวจสถานะ กรุณารีเฟรชหน้าเพื่อตรวจสอบอีกครั้ง');
+    }
+  }
+
+  private stopPaymentPolling(): void {
+    if (this.paymentPollTimer) clearInterval(this.paymentPollTimer);
+    if (this.paymentTimeoutTimer) clearTimeout(this.paymentTimeoutTimer);
+    this.paymentPollTimer = undefined;
+    this.paymentTimeoutTimer = undefined;
+    this.pollingPaymentId = '';
+  }
+
   private requiredDraft(): DraftDto {
     const draft = this.draft();
     if (!draft) throw new Error('Draft is not ready');
@@ -255,5 +344,9 @@ export class BuilderPage implements OnInit, OnDestroy {
 
   private storageKey(id: string): string {
     return `aporaviz-gift:edit-token:${id}`;
+  }
+
+  private pendingPaymentStorageKey(giftId: string): string {
+    return `aporaviz-gift:pending-payment:${giftId}`;
   }
 }

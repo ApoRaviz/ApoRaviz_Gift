@@ -8,6 +8,8 @@
 - [x] Draft/media/payment API
 - [x] Angular builder และ public gift experience
 - [x] Lifecycle/Opn hardening
+- [x] Review hardening: payment polling/recovery, DB package snapshot, upload signature contract, timezone/SEO/config
+- [x] PostgreSQL-backed E2E และ Playwright desktop/mobile
 - [x] Final build/test review
 
-หมายเหตุ: PostgreSQL-backed E2E พร้อมรันด้วย `npm run test:e2e:db` แต่ยังไม่ได้รัน เพราะ Docker Desktop ไม่ได้เปิดในวันที่ตรวจรับ; API smoke E2E และ Playwright desktop/mobile ผ่านแล้ว
+หมายเหตุ: PostgreSQL-backed E2E รันผ่านกับ Docker Postgres โดย mock Cloudinary ที่ adapter boundary; API smoke E2E และ Playwright desktop/mobile ผ่านแล้ว

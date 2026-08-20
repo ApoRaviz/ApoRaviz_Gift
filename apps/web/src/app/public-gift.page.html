@@ -14,7 +14,7 @@
       <section class="story" (click)="revealNext()">
         <div class="progress" aria-label="ความคืบหน้า"><span [style.width.%]="current.media.length ? (revealed() / current.media.length) * 100 : 100"></span></div>
         @if (revealed() === 0) {
-          <div class="intro"><ng-icon name="heroSparkles" size="42" /><p>{{ current.eventDate || 'ความทรงจำพิเศษ' }}</p><h1>{{ current.title || 'สำหรับคนพิเศษ' }}</h1><div class="message">{{ current.message }}</div><small>แตะเพื่อเปิดความทรงจำแรก</small></div>
+          <div class="intro"><ng-icon name="heroSparkles" size="42" /><p>{{ current.eventDate ? formatBangkokDate(current.eventDate) : 'ความทรงจำพิเศษ' }}</p><h1>{{ current.title || 'สำหรับคนพิเศษ' }}</h1><div class="message">{{ current.message }}</div><small>แตะเพื่อเปิดความทรงจำแรก</small></div>
         } @else {
           @for (media of current.media; track media.id; let index = $index) {
             @if (index === revealed() - 1) {
@@ -24,7 +24,7 @@
         }
       </section>
     } @else {
-      <section class="finale"><ng-icon name="heroSparkles" size="42" /><p>ทุกความทรงจำพาเรามาถึงตรงนี้</p><h1>{{ current.finaleMessage || 'ขอบคุณที่เป็นส่วนหนึ่งของเรื่องราวนี้ ♡' }}</h1><small>ลิงก์ใช้งานถึง {{ current.giftExpiresAt.slice(0, 10) }}</small><div><button type="button" (click)="replay()"><ng-icon name="heroArrowPath" /> ดูอีกครั้ง</button>@if (canRenew()) { <button type="button" (click)="renew()">ต่ออายุ (Sandbox)</button> }</div>@if (renewalMessage()) { <p role="status">{{ renewalMessage() }}</p> }</section>
+      <section class="finale"><ng-icon name="heroSparkles" size="42" /><p>ทุกความทรงจำพาเรามาถึงตรงนี้</p><h1>{{ current.finaleMessage || 'ขอบคุณที่เป็นส่วนหนึ่งของเรื่องราวนี้ ♡' }}</h1><small>ลิงก์ใช้งานถึง {{ formatBangkokDate(current.giftExpiresAt) }}</small><div><button type="button" (click)="replay()"><ng-icon name="heroArrowPath" /> ดูอีกครั้ง</button>@if (canRenew()) { <button type="button" [disabled]="renewalBusy() || renewalPayment()?.status === 'PENDING'" (click)="renew('mock')">ต่ออายุทดลอง</button><button type="button" [disabled]="renewalBusy() || renewalPayment()?.status === 'PENDING'" (click)="renew('opn')">ต่ออายุ PromptPay</button> }</div>@if (renewalPayment()?.qrCodeUrl) { <img [src]="renewalPayment()!.qrCodeUrl!" alt="QR PromptPay สำหรับต่ออายุ" class="mx-auto mt-5 max-w-56 rounded-xl bg-white p-3"> }@if (renewalPayment()?.status === 'PENDING') { <button type="button" [disabled]="renewalBusy()" (click)="cancelRenewal()">ยกเลิกรายการต่ออายุ</button> }@if (renewalMessage()) { <p role="status">{{ renewalMessage() }}</p> }</section>
     }
   }
 </main>

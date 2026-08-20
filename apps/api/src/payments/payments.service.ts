@@ -3,12 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  packageCatalog,
   type PackageKey,
   type PaymentDto,
   type PaymentPurpose,
@@ -20,9 +20,12 @@ import { Prisma } from '../generated/prisma/client';
 import { OpnService, type OpnCharge } from './opn.service';
 
 const DAY_MS = 86_400_000;
+const PENDING_PAYMENT_MS = 30 * 60_000;
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly gifts: GiftsService,
@@ -84,6 +87,31 @@ export class PaymentsService {
     return this.toPaymentDto(payment);
   }
 
+  async cancelPayment(paymentId: string, token: string): Promise<PaymentDto> {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const pointer = await tx.payment.findUnique({ where: { id: paymentId }, select: { giftId: true } });
+      if (!pointer) throw new NotFoundException('Payment not found');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pointer.giftId}))`;
+      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { gift: true } });
+      if (!payment) throw new NotFoundException('Payment not found');
+      this.gifts.assertToken(payment.gift.editTokenHash, token);
+      if (payment.status !== 'PENDING') return payment;
+      const failed = await tx.payment.update({
+        where: { id: payment.id },
+        data: { status: 'FAILED', failureReason: 'Payment cancelled by user', completedAt: new Date() },
+        include: { gift: true },
+      });
+      if (payment.purpose === 'PURCHASE') {
+        await tx.gift.updateMany({
+          where: { id: payment.giftId, status: 'PAYMENT_PENDING' },
+          data: { status: 'DRAFT' },
+        });
+      }
+      return failed;
+    });
+    return this.toPaymentDto(result);
+  }
+
   async renew(giftSlug: string, token: string, idempotencyKey: string, provider: 'mock' | 'opn', outcome: 'success' | 'failure' = 'success'): Promise<PaymentDto> {
     this.assertIdempotencyKey(idempotencyKey);
     const gift = await this.prisma.gift.findUnique({ where: { publicSlug: giftSlug }, include: { media: true } });
@@ -127,34 +155,72 @@ export class PaymentsService {
 
   async handleOpnWebhook(rawBody: Buffer, signatureHeader?: string, timestampHeader?: string): Promise<{ accepted: true; duplicate?: true }> {
     this.verifyWebhook(rawBody, signatureHeader, timestampHeader);
-    const event = JSON.parse(rawBody.toString('utf8')) as { id?: string; key?: string; data?: { id?: string } };
-    if (!event.id || !event.key) throw new BadRequestException('Invalid Opn event');
-    const duplicate = await this.prisma.paymentEvent.findUnique({ where: { providerEventId: event.id } });
-    if (duplicate) return { accepted: true, duplicate: true };
-    if (event.key === 'charge.complete' && event.data?.id) {
-      const charge = await this.opn.getCharge(event.data.id);
-      await this.completeVerifiedCharge(charge);
+    let event: { id?: string; key?: string; data?: { id?: string } };
+    try {
+      event = JSON.parse(rawBody.toString('utf8')) as typeof event;
+    } catch {
+      throw new BadRequestException('Invalid Opn event JSON');
     }
+    if (!event.id || !event.key) throw new BadRequestException('Invalid Opn event');
+    let duplicate = false;
     try {
       await this.prisma.paymentEvent.create({ data: { provider: 'opn', providerEventId: event.id, eventKey: event.key, payload: event as Prisma.InputJsonValue } });
     } catch (error) {
-      if ((error as { code?: string }).code === 'P2002') return { accepted: true, duplicate: true };
-      throw error;
+      if ((error as { code?: string }).code === 'P2002') duplicate = true;
+      else throw error;
     }
-    return { accepted: true };
+    if (event.key === 'charge.complete' && event.data?.id) {
+      const charge = await this.opn.getCharge(event.data.id);
+      const completed = await this.completeVerifiedCharge(charge);
+      if (!completed) this.logger.warn(`Ignored unmatched Opn charge event ${event.id}`);
+    }
+    return duplicate ? { accepted: true, duplicate: true } : { accepted: true };
   }
 
   async reconcilePending(): Promise<number> {
+    if (!this.shouldReconcileOpn()) return 0;
     const pending = await this.prisma.payment.findMany({ where: { provider: 'opn', status: 'PENDING', providerReference: { not: null } }, take: 50 });
     let completed = 0;
     for (const payment of pending) {
       const charge = await this.opn.getCharge(payment.providerReference!);
-      if (charge.paid && charge.status === 'successful') {
-        await this.completeVerifiedCharge(charge);
+      if (await this.completeVerifiedCharge(charge)) {
         completed += 1;
       }
     }
     return completed;
+  }
+
+  shouldReconcileOpn(): boolean {
+    return this.config.get<string>('PAYMENT_PROVIDER') === 'opn' && this.opn.isTestConfigured();
+  }
+
+  async expireStalePending(): Promise<number> {
+    const cutoff = new Date(Date.now() - PENDING_PAYMENT_MS);
+    const stale = await this.prisma.payment.findMany({
+      where: { status: 'PENDING', createdAt: { lte: cutoff } },
+      select: { id: true, giftId: true, purpose: true },
+      take: 100,
+    });
+    let expired = 0;
+    for (const item of stale) {
+      const changed = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${item.giftId}))`;
+        const result = await tx.payment.updateMany({
+          where: { id: item.id, status: 'PENDING', createdAt: { lte: cutoff } },
+          data: { status: 'FAILED', failureReason: 'Payment expired after 30 minutes', completedAt: new Date() },
+        });
+        if (!result.count) return false;
+        if (item.purpose === 'PURCHASE') {
+          await tx.gift.updateMany({
+            where: { id: item.giftId, status: 'PAYMENT_PENDING' },
+            data: { status: 'DRAFT' },
+          });
+        }
+        return true;
+      });
+      if (changed) expired += 1;
+    }
+    return expired;
   }
 
   private async createPayment(giftId: string, token: string, idempotencyKey: string, provider: 'mock' | 'opn', purpose: PaymentPurpose) {
@@ -176,18 +242,26 @@ export class PaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  private async completeVerifiedCharge(charge: OpnCharge): Promise<void> {
-    const payment = await this.prisma.payment.findUnique({ where: { providerReference: charge.id } });
-    if (!payment) throw new NotFoundException('Payment for Opn charge not found');
+  private async completeVerifiedCharge(charge: OpnCharge): Promise<boolean> {
+    const payment = await this.prisma.payment.findUnique({ where: { providerReference: charge.id }, include: { gift: true } });
+    if (!payment) return false;
+    if (payment.status === 'SUCCEEDED') return true;
+    if (payment.status !== 'PENDING') return false;
     if (!charge.paid || charge.status !== 'successful' || charge.currency !== payment.currency || charge.amount !== payment.amountSatang) {
-      throw new ConflictException('Opn charge does not match the pending payment');
+      return false;
     }
-    if (charge.metadata?.payment_id && charge.metadata.payment_id !== payment.id) throw new ConflictException('Opn payment metadata mismatch');
+    if (charge.metadata?.payment_id !== payment.id || charge.metadata?.gift_id !== payment.giftId) return false;
+    if (payment.purpose === 'PURCHASE' && payment.gift.status !== 'PAYMENT_PENDING') return false;
+    if (payment.purpose === 'RENEWAL' && payment.gift.status !== 'PAID') return false;
     await this.completePayment(payment.id);
+    return true;
   }
 
   private async completePayment(paymentId: string): Promise<PaymentDto> {
     const result = await this.prisma.$transaction(async (tx) => {
+      const pointer = await tx.payment.findUnique({ where: { id: paymentId }, select: { giftId: true } });
+      if (!pointer) throw new NotFoundException('Payment not found');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${pointer.giftId}))`;
       const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { gift: { include: { media: { where: { status: 'READY' } } } } } });
       if (!payment) throw new NotFoundException('Payment not found');
       if (payment.status === 'SUCCEEDED') return payment;
@@ -196,9 +270,11 @@ export class PaymentsService {
       if (!giftPackage) throw new NotFoundException('Package not found');
       let giftData: Prisma.GiftUpdateInput;
       if (payment.purpose === 'RENEWAL') {
+        if (payment.gift.status !== 'PAID') throw new ConflictException('Gift is not renewable');
         if (!payment.gift.giftExpiresAt || payment.gift.giftExpiresAt <= new Date()) throw new ConflictException('Gift expired before renewal completed');
         giftData = { giftExpiresAt: new Date(payment.gift.giftExpiresAt.getTime() + giftPackage.validityDays * DAY_MS) };
       } else {
+        if (payment.gift.status !== 'PAYMENT_PENDING') throw new ConflictException('Gift is not awaiting purchase payment');
         const selectedTemplate = this.gifts.findTemplate(payment.gift.templateKey ?? '');
         const now = new Date();
         giftData = {
@@ -207,7 +283,15 @@ export class PaymentsService {
           giftExpiresAt: new Date(now.getTime() + giftPackage.validityDays * DAY_MS),
           publicSlug: payment.gift.publicSlug ?? randomBytes(18).toString('base64url'),
           templateSnapshot: selectedTemplate as Prisma.InputJsonValue,
-          packageSnapshot: packageCatalog[payment.packageKey as PackageKey] as unknown as Prisma.InputJsonValue,
+          packageSnapshot: {
+            key: giftPackage.key,
+            name: giftPackage.name,
+            priceSatang: giftPackage.priceSatang,
+            renewalPriceSatang: giftPackage.renewalPriceSatang,
+            maxImages: giftPackage.maxImages,
+            validityDays: giftPackage.validityDays,
+            version: giftPackage.version,
+          } as Prisma.InputJsonValue,
         };
       }
       await tx.gift.update({ where: { id: payment.giftId }, data: giftData });

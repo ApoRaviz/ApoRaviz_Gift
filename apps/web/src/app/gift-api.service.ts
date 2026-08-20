@@ -101,14 +101,18 @@ export class GiftApiService {
     return this.http.get<PaymentDto>(`${this.baseUrl}/payments/${id}`, this.auth(token));
   }
 
+  cancelPayment(id: string, token: string) {
+    return this.http.post<PaymentDto>(`${this.baseUrl}/payments/${id}/cancel`, {}, this.auth(token));
+  }
+
   getPublicGift(slug: string) {
     return this.http.get<PublicGiftDto>(`${this.baseUrl}/gifts/${encodeURIComponent(slug)}`);
   }
 
-  renewGift(slug: string, token: string, idempotencyKey: string) {
+  renewGift(slug: string, token: string, idempotencyKey: string, provider: 'mock' | 'opn') {
     return this.http.post<PaymentDto>(
       `${this.baseUrl}/gifts/${encodeURIComponent(slug)}/renewals`,
-      { provider: 'mock', outcome: 'success' },
+      provider === 'mock' ? { provider, outcome: 'success' } : { provider },
       this.auth(token, idempotencyKey),
     );
   }
